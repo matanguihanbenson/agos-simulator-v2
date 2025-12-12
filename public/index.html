@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AGOS 3D Simulator</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { height: 100%; }
+      body { font-family: 'MS Sans Serif', Tahoma, sans-serif; background: #2b2b2b; overflow: hidden; }
+      #app { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+      .retro-window { background: #c0c0c0; border: 2px ridge #fff; box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #808080; padding: 0; }
+      .retro-titlebar { background: linear-gradient(90deg, #0066cc, #00aaff); color: #fff; padding: 4px 8px; font-weight: bold; border-bottom: 2px ridge #fff; }
+      .retro-content { padding: 5px; color: #000; font-size: 11px; }
+      .retro-content div { display: flex; justify-content: space-between; align-items: center; gap: 8px; white-space: nowrap; }
+      .retro-value { color: #000; font-weight: bold; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+      .retro-label { color: #303030; }
+      #left-column { position: fixed; top: 8px; left: 8px; width: 320px; display: flex; flex-direction: column; gap: 8px; z-index: 900; background: #c0c0c0; border: 2px ridge #fff; box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #808080; padding: 8px; }
+      #left-column.collapsed { display: none; }
+      #center-column { flex: 1; position: relative; padding: 10px; }
+      
+      #canvas-container { position: relative; height: 100%; border: 2px ridge #fff; }
+      canvas { width: 100%; height: 100%; display: block; }
+      #detection-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+      .bbox { position: absolute; border: 2px solid #00ff00; background: rgba(0,255,0,0.12); font-size: 12px; color: #004400; font-weight: bold; padding: 2px 6px; }
+      #camera-toggle { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #c0c0c0; border: 2px ridge #fff; padding: 6px 8px; }
+      #camera-toggle button { margin: 0 4px; padding: 4px 10px; border: 2px ridge #fff; background: #e0e0e0; color: #000; cursor: pointer; }
+      #camera-toggle button.active { background: #00aaff; color: #fff; }
+      #controls { background: #c0c0c0; border: 2px ridge #fff; }
+      #controls h3 { padding: 4px 8px; background: linear-gradient(90deg, #0066cc, #00aaff); color: #fff; font-weight: bold; border-bottom: 2px ridge #fff; }
+      #controls .section { padding: 8px; border-top: 2px ridge #fff; }
+      #controls label { display: block; margin: 6px 0 2px; font-size: 12px; color: #000; }
+      #controls input { width: 100%; padding: 6px; border: 2px inset #fff; background: #e0e0e0; color: #000; }
+      #controls button { margin: 6px 4px 0 0; padding: 6px 12px; border: 2px ridge #fff; background: #e0e0e0; }
+      #controls button.danger { background: #ff6666; }
+      #controls button.warning { background: #ffd166; }
+      #controls .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      #controls .grid-2 .grid-item { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+      #controls .grid-2 .grid-item label { margin: 0 0 2px 0; }
+      #controls .grid-2 .grid-item input { width: 100%; padding: 4px; }
+      #controls .grid-2 .grid-item input[type="range"] { width: 100%; }
+      #left-tabs { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+      .retro-tab { border: 2px ridge #fff; background: #e0e0e0; padding: 6px 10px; font-weight: bold; cursor: pointer; }
+      .retro-tab.active { background: #00aaff; color: #fff; }
+      .retro-tab-btn { border: 2px ridge #fff; background: #e0e0e0; padding: 6px 10px; font-weight: bold; cursor: pointer; }
+      #schedulesList { display: block; white-space: normal; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="left-column">
+        <div id="left-tabs" class="retro-tabs">
+          <button id="tabStatus" class="retro-tab active">Status</button>
+          <button id="tabSchedules" class="retro-tab">Schedules</button>
+          <button id="statusShowHide" class="retro-tab-btn">Hide</button>
+          <span id="activeSchedule" style="margin-left:auto; font-weight:bold;">SCHED: none</span>
+        </div>
+        <div id="left-body">
+        <div id="tab-status">
+        <div class="retro-window">
+          <div class="retro-titlebar">AGOS Status</div>
+          <div class="retro-content">
+            <div><span class="retro-label">Status:</span> <span class="retro-value" id="status">IDLE</span></div>
+            <div><span class="retro-label">Position:</span> <span class="retro-value" id="position">-</span></div>
+            <div><span class="retro-label">Speed:</span> <span class="retro-value" id="speed">0.0 m/s</span></div>
+            <div><span class="retro-label">Mission Time:</span> <span class="retro-value" id="missionTime">-</span></div>
+            <div><span class="retro-label">Return Reason:</span> <span class="retro-value" id="returnReason">-</span></div>
+            <div><span class="retro-label">Raining:</span> <span class="retro-value" id="raining">NO</span></div>
+            <div><span class="retro-label">Detections:</span> <span class="retro-value" id="detections">0</span></div>
+          </div>
+        </div>
+        <div class="retro-window">
+          <div class="retro-titlebar">Current Load</div>
+          <div class="retro-content">
+            <div><span class="retro-label">Load:</span> <span class="retro-value" id="load">0.00 kg</span></div>
+            <div><span class="retro-label">Trash Collected:</span> <span class="retro-value" id="collected">0</span></div>
+            <div><span class="retro-label">Battery:</span> <span class="retro-value" id="battery">100%</span></div>
+            <div style="margin-top:6px;"><span class="retro-label">Temperature:</span> <span class="retro-value" id="temp">-</span></div>
+            <div><span class="retro-label">Turbidity:</span> <span class="retro-value" id="turbidity">-</span></div>
+            <div><span class="retro-label">pH:</span> <span class="retro-value" id="ph">-</span></div>
+            <div><span class="retro-label">Dissolved Oxygen:</span> <span class="retro-value" id="do">-</span></div>
+          </div>
+        </div>
+        <div class="retro-window" id="controls">
+          <div class="retro-titlebar">Mission Control</div>
+          <div class="retro-content">
+            <div class="grid-2">
+              <div class="grid-item">
+                <label>Duration (minutes):</label>
+                <input type="number" id="duration" value="10" min="1" max="60" />
+              </div>
+              <div class="grid-item">
+                <label>Area Radius (m):</label>
+                <input type="number" id="radius" value="100" min="20" max="200" />
+              </div>
+              <div class="grid-item">
+                <label>Trash Count:</label>
+                <input type="number" id="trashCount" value="300" min="50" max="1000" />
+              </div>
+              <div class="grid-item">
+                <label>Max Capacity (kg):</label>
+                <input type="number" id="capacity" value="10" min="1" max="50" />
+              </div>
+              <div class="grid-item">
+                <label>Boat Speed (m/s):</label>
+                <input type="range" id="speedSlider" value="5" min="0.5" max="15" step="0.5" />
+              </div>
+              <div class="grid-item" style="display:flex; align-items:center;">
+                <span id="speedValue">5.0 m/s</span>
+              </div>
+              <div class="grid-item">
+                <label>Battery Level (%):</label>
+                <input type="range" id="batterySlider" value="100" min="0" max="100" step="1" />
+              </div>
+              <div class="grid-item" style="display:flex; align-items:center;">
+                <span id="batteryValue">100%</span>
+              </div>
+              <div class="grid-item" style="grid-column: 1 / span 2; display:flex;">
+                <button id="startMission" style="width:100%;">▶ Start Mission</button>
+              </div>
+              <div class="grid-item">
+                <button id="stopMission" class="danger">⬛ Stop Mission</button>
+              </div>
+              <div class="grid-item">
+                <button id="toggleRain" class="warning">🌧 Toggle Rain</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="retro-window" id="aiModelPanel">
+          <div class="retro-titlebar">AI Vision Model</div>
+          <div class="retro-content">
+            <label for="modelSelect">Model (.pt):</label>
+            <select id="modelSelect" style="width:100%; padding:4px; border:2px inset #fff; background:#e0e0e0; color:#000;">
+              <option value="">-- Select model --</option>
+              <option value="trash-detector-v1.pt">trash-detector-v1.pt</option>
+              <option value="trash-detector-v2.pt">trash-detector-v2.pt</option>
+            </select>
+            <div style="margin-top:6px; display:flex; gap:6px;">
+              <button id="loadModelBtn" style="flex:1;">📥 Load Model</button>
+              <button id="unloadModelBtn" style="flex:1;">⏏ Unload</button>
+            </div>
+            <div id="modelStatus" style="margin-top:6px; font-size:11px; color:#303030; min-height:1.4em;">
+              No model loaded.
+            </div>
+          </div>
+        </div>
+        </div>
+        <div id="tab-schedules" style="display:none;">
+          <div class="retro-window" id="schedulesPanel">
+            <div class="retro-titlebar">Schedules</div>
+            <div class="retro-content" id="schedulesList">Loading...</div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <div id="center-column">
+        <div id="canvas-container">
+          <canvas id="gameCanvas"></canvas>
+          <div id="detection-overlay"></div>
+          <div id="camera-toggle">
+            <button id="thirdPersonBtn" class="active">Third Person</button>
+            <button id="firstPersonBtn">First Person (FPV)</button>
+          </div>
+        </div>
+      </div>
+      
+    </div>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
